@@ -446,7 +446,7 @@ body.edit-mode .card{border:2px dashed #8ec5ff!important}
 <div id="widgetPicker" aria-label="Add hidden widgets"></div>
 <div class="editorbar"><button class="btn" id="editLayoutBtn">✥ EDIT LAYOUT</button><button class="btn alt" id="addShortcutBtn">＋ ADD SHORTCUT</button><button class="btn alt" id="fullBtn">ENTER FULL SCREEN</button><span class="muted" id="editHint">Arrange and resize your dashboard widgets.</span></div>
 <article class="card" id="shortcutsCard"><h2>⚡ Quick Shortcuts</h2><div class="muted">Your favourite websites and app links</div><div class="shortcut-grid" id="shortcutGrid"></div><div class="edit-tools"><span class="edit-tag">WIDGET SIZE</span><button class="btn light" data-size="w-">W −</button><button class="btn light" data-size="w+">W +</button><button class="btn light" data-size="h-">H −</button><button class="btn light" data-size="h+">H +</button></div></article>
-<div class="quote" id="quote"></div><div class="status" id="status">Autosaving every minute. The daily report is saved to your chosen folder at 3:00 AM. (App version 8)</div></section></main>
+<div class="quote" id="quote"></div><div class="status" id="status">Autosaves every minute (same as SAVE DAY). The daily report is also saved to your chosen folder at 3:00 AM. (App version 8)</div></section></main>
 <div class="overlay hidden" id="examModal"><div class="modal"><h3>Set JEE Main exam date & time</h3><label for="examDate">Exam date and time</label><input id="examDate" type="datetime-local" style="width:100%"><div class="row" style="justify-content:flex-end;margin-top:18px"><button class="btn light" id="cancelExam">CANCEL</button><button class="btn" id="applyExam">SET COUNTDOWN</button></div></div></div>
 <div class="overlay hidden" id="shortcutModal"><div class="modal"><h3>Add a quick shortcut</h3><div class="shortcut-form"><input id="shortcutName" placeholder="Name (e.g. YouTube)"><input id="shortcutIcon" placeholder="Icon / emoji (e.g. ▶️)"><input id="shortcutUrl" placeholder="Website URL (https://...)" style="grid-column:1/-1"><button class="btn" id="saveShortcut">ADD SHORTCUT</button></div><p class="muted">For websites, enter the full URL. App links work if ChromeOS/browser supports the link.</p><div class="row" style="justify-content:flex-end"><button class="btn light" id="cancelShortcut">CANCEL</button></div></div></div>
 <script>
@@ -1039,9 +1039,35 @@ setupCards();renderShortcuts();
     const host=document.querySelector('#bottomDock .editorbar');if(!host)return;
     const mk=(id,text,fn,hide)=>{if(byId(id))return;const b=document.createElement('button');b.className='btn light';b.id=id;b.textContent=text;if(hide)b.style.display='none';b.addEventListener('click',fn);host.appendChild(b)};
     mk('chooseDailyFolder','CHOOSE REPORT FOLDER',chooseFolder);
+    if(!byId('saveDayRow')){
+      const row=document.createElement('div');row.className='footer';row.id='saveDayRow';
+      const b=document.createElement('button');b.className='btn';b.id='saveDayBtn';b.textContent='💾 SAVE DAY';
+      b.addEventListener('click',()=>saveDay(true));row.appendChild(b);
+      host.insertAdjacentElement('afterend',row);
+    }
   }
   let askedSession=false;
   async function saveToday(allowPrompt){if(!folderHandle)return false;return writeFile(reportObject(dayKey()),allowPrompt)}
+  // ONE save routine used by BOTH the SAVE DAY button and the autosave timer.
+  async function saveDay(manual){
+    try{if(typeof window.autoSaveDashboard==='function')window.autoSaveDashboard()}catch(e){}
+    const t=new Date().toLocaleTimeString();
+    if(manual){
+      if(!folderHandle){await chooseFolder()}
+      if(!folderHandle){setStatus('Day saved inside the app at '+t+'. Choose a report folder to also save a PNG file.');flashBtn('SAVED ✓');return true}
+      const ok=await writeFile(reportObject(dayKey()),true);
+      if(ok){await flushPending(true);setStatus('Day saved at '+t+' (app + folder).');flashBtn('SAVED ✓')}
+      else{setStatus('Saved inside the app at '+t+', but the folder could not be written. Choose the folder again.');flashBtn('SAVED (APP ONLY)')}
+      return ok;
+    }
+    try{
+      if(folderHandle&&await hasPerm(folderHandle)&&await saveToday(false))setStatus('Autosaved at '+t+' (app + folder).');
+      else setStatus('Autosaved at '+t+'.');
+    }catch(e){}
+    return true;
+  }
+  function flashBtn(txt){const b=byId('saveDayBtn');if(!b)return;const o=b.dataset.label||b.textContent;b.dataset.label=o;b.textContent=txt;clearTimeout(b._t);b._t=setTimeout(()=>{b.textContent=o},2200)}
+  window.saveDay=saveDay;
   async function onGesture(){
     if(!folderHandle||flushing)return;
     const hasPending=readJSON(PENDING,[]).length>0;
@@ -1060,7 +1086,7 @@ setupCards();renderShortcuts();
     if(folderHandle){const ok=await hasPerm(folderHandle);setStatus(ok?'Daily report folder is connected.':'Folder saved. Click anywhere once and allow access so reports can be written.')}else{setStatus('Report folder: not chosen yet.')}
     resetDay();schedule();refreshButtons();flushPending(false);
     setInterval(resetDay,60000);
-    setInterval(async()=>{try{if(folderHandle&&await hasPerm(folderHandle)&&await saveToday(false))setStatus('Last saved to your folder at '+new Date().toLocaleTimeString()+'.')}catch(e){}},5*60*1000);
+    setInterval(()=>saveDay(false),60000);
     document.addEventListener('visibilitychange',()=>{if(!document.hidden){resetDay();flushPending(false)}});
     window.addEventListener('focus',()=>{resetDay()});
     ['pointerdown','keydown'].forEach(ev=>window.addEventListener(ev,onGesture,true));
